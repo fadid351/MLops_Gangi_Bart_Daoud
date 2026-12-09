@@ -16,8 +16,10 @@ build/
 
 # Data (versionnée via DVC, pas Git)
 data/raw/*
+data/interim/*
 data/processed/*
 !data/raw/.gitkeep
+!data/interim/.gitkeep
 !data/processed/.gitkeep
 
 # Modèles (versionnés via MLflow/DVC)
