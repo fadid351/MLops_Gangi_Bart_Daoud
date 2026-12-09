@@ -14,8 +14,8 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 
-from src.config import RANDOM_STATE
-from src.features.build_features import build_preprocessor
+from src.config import DEFAULT_FEATURE_SET, RANDOM_STATE
+from src.features.build_features import FeatureEngineer, build_preprocessor
 
 
 def get_models(random_state: int = RANDOM_STATE) -> dict[str, BaseEstimator]:
@@ -67,14 +67,28 @@ PARAM_DISTRIBUTIONS: dict[str, dict[str, list]] = {
 }
 
 
-def make_pipeline(model: BaseEstimator) -> Pipeline:
-    """Enchaîne le preprocessing et un modèle dans un seul objet scikit-learn."""
-    return Pipeline([("prep", build_preprocessor()), ("model", model)])
+def make_pipeline(model: BaseEstimator, feature_set: str = DEFAULT_FEATURE_SET) -> Pipeline:
+    """Enchaîne création de variables, preprocessing et modèle dans un seul objet scikit-learn.
+
+    Le pipeline prend en entrée les colonnes brutes : c'est ce qui permet à l'API
+    d'envoyer directement les caractéristiques d'une personne.
+    """
+    return Pipeline(
+        [
+            ("features", FeatureEngineer()),
+            ("prep", build_preprocessor(feature_set=feature_set)),
+            ("model", model),
+        ]
+    )
 
 
-def get_pipelines(random_state: int = RANDOM_STATE) -> dict[str, Pipeline]:
+def get_pipelines(
+    random_state: int = RANDOM_STATE, feature_set: str = DEFAULT_FEATURE_SET
+) -> dict[str, Pipeline]:
     """Tous les modèles candidats, chacun dans son pipeline complet."""
-    return {name: make_pipeline(model) for name, model in get_models(random_state).items()}
+    return {
+        name: make_pipeline(model, feature_set) for name, model in get_models(random_state).items()
+    }
 
 
 def tune(
@@ -86,6 +100,7 @@ def tune(
     scoring: str = "roc_auc",
     random_state: int = RANDOM_STATE,
     n_jobs: int = -1,
+    feature_set: str = DEFAULT_FEATURE_SET,
 ) -> RandomizedSearchCV:
     """Optimise les hyperparamètres d'un modèle par recherche aléatoire + validation croisée.
 
@@ -93,6 +108,7 @@ def tune(
         name: clé de get_models() présente dans PARAM_DISTRIBUTIONS.
         n_iter: nombre de combinaisons testées.
         scoring: métrique optimisée.
+        feature_set: jeu de variables ("base" ou "engineered").
 
     Returns:
         L'objet RandomizedSearchCV entraîné (best_estimator_ réentraîné sur tout X).
@@ -100,7 +116,7 @@ def tune(
     if name not in PARAM_DISTRIBUTIONS:
         raise KeyError(f"Pas d'espace de recherche défini pour {name!r}")
     search = RandomizedSearchCV(
-        make_pipeline(get_models(random_state)[name]),
+        make_pipeline(get_models(random_state)[name], feature_set),
         PARAM_DISTRIBUTIONS[name],
         n_iter=n_iter,
         scoring=scoring,

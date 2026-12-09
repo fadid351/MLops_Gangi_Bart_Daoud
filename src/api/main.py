@@ -57,7 +57,9 @@ class Person(BaseModel):
                 "relationship": "Husband",
                 "race": "White",
                 "sex": "Male",
-                "capital-gain": 5000,
+                # Attention : dans Adult, une plus-value entre 3 000 et 7 000 $ est associée à des
+                # revenus <=50K (artefact du recensement appris par le modèle) ; l'exemple utilise 0.
+                "capital-gain": 0,
                 "capital-loss": 0,
                 "hours-per-week": 50,
                 "native-country": "United-States",

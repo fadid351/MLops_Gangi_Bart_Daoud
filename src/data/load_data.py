@@ -14,6 +14,7 @@ from src.config import (
     NEGATIVE_LABEL,
     POSITIVE_LABEL,
     RAW_FILES,
+    SPLIT_FILES,
     TARGET,
     UCI_BASE_URL,
 )
@@ -105,3 +106,34 @@ def save_processed_data(df: pd.DataFrame, filename: str) -> Path:
     path = DATA_PROCESSED / filename
     df.to_csv(path, index=False)
     return path
+
+
+# --- Fichiers intermédiaires (interim / processed) ----------------------------
+
+
+def save_split(df: pd.DataFrame, split: str, directory: Path | str) -> Path:
+    """Écrit un split ("train" ou "test") en CSV dans `directory` (interim ou processed)."""
+    if split not in SPLIT_FILES:
+        raise ValueError(f"split doit valoir 'train' ou 'test', pas {split!r}")
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / SPLIT_FILES[split]
+    df.to_csv(path, index=False)
+    return path
+
+
+def load_split(split: str, directory: Path | str, job_hint: str = "") -> pd.DataFrame:
+    """Relit un split écrit par save_split (les cellules vides redeviennent des NaN).
+
+    Args:
+        split: "train" ou "test".
+        directory: dossier interim ou processed.
+        job_hint: commande à lancer si le fichier n'existe pas (pour le message d'erreur).
+    """
+    if split not in SPLIT_FILES:
+        raise ValueError(f"split doit valoir 'train' ou 'test', pas {split!r}")
+    path = Path(directory) / SPLIT_FILES[split]
+    if not path.exists():
+        hint = f" Lancez d'abord `{job_hint}`." if job_hint else ""
+        raise FileNotFoundError(f"{path} introuvable.{hint}")
+    return pd.read_csv(path)

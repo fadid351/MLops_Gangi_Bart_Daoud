@@ -1,6 +1,24 @@
-"""Évaluation des modèles : métriques, validation croisée, seuil, équité, graphiques."""
+"""Job 5 — évaluation : models/ + data/processed/test.csv -> reports/.
+
+Le module contient aussi les fonctions d'évaluation (métriques, validation croisée,
+seuil, équité, graphiques) utilisées par le job train et par les notebooks.
+
+Le job charge le modèle final et son seuil (models/model_meta.json), les évalue
+**une seule fois** sur le jeu de test, puis écrit dans reports/ :
+    test_metrics.csv, test_metrics_all_models.csv, fairness_<variable>.csv,
+    permutation_importance.csv, summary.json et les figures (ROC, PR, confusion...).
+Si MLflow est actif, les résultats sont ajoutés au run de l'entraînement.
+
+Usage (depuis la racine du repo, après `python -m src.models.train`) :
+    python -m src.models.evaluate
+    python -m src.models.evaluate --no-mlflow
+"""
 
 from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -20,7 +38,15 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import StratifiedKFold, cross_validate
 
-from src.config import RANDOM_STATE
+from src.config import (
+    DATA_PROCESSED,
+    MODEL_META_PATH,
+    MODEL_PATH,
+    PROJECT_ROOT,
+    RANDOM_STATE,
+    REPORTS_DIR,
+    SENSITIVE_FEATURES,
+)
 
 # Métriques calculées en validation croisée (noms scikit-learn).
 CV_SCORING = {
@@ -201,3 +227,99 @@ def plot_importance(importances: pd.DataFrame, top: int = 15, ax=None):
     ax.set_xlabel("Baisse de ROC-AUC quand la variable est mélangée")
     ax.set_title("Importance des variables (permutation)")
     return ax
+
+
+# --- Job ---------------------------------------------------------------------
+
+
+def main(
+    use_mlflow: bool = True,
+    data_dir: Path | str = DATA_PROCESSED,
+    model_path: Path | str = MODEL_PATH,
+    meta_path: Path | str = MODEL_META_PATH,
+    n_repeats: int = 5,
+) -> dict:
+    """Évalue le modèle final (et les candidats) sur le jeu de test."""
+    # Imports locaux : tracking force le backend matplotlib "Agg", ce qu'on ne veut
+    # pas quand les notebooks importent les fonctions de ce module.
+    from src.data.load_data import load_split, split_X_y
+    from src.models.models import load_model
+    from src.models.tracking import Tracker, save_figure
+
+    model_path, meta_path = Path(model_path), Path(meta_path)
+    if not model_path.exists():
+        raise FileNotFoundError(f"{model_path} introuvable. Lancez d'abord `python -m src.models.train`.")
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    model = load_model(model_path)
+    threshold = float(meta.get("seuil", 0.5))
+    best_name = meta.get("modele", "modèle final")
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    test = load_split("test", data_dir, job_hint="python -m src.features.build_features")
+    X_test, y_test = split_X_y(test)
+    print(f"Test : {X_test.shape}, taux >50K : {y_test.mean():.1%}, modèle : {best_name}")
+
+    tracker = Tracker(use_mlflow)
+    # Reprend le run MLflow de l'entraînement s'il est connu, sinon en ouvre un nouveau.
+    with tracker.run("evaluation", run_id=meta.get("mlflow_run_id")):
+        # Scores du modèle final et des autres candidats optimisés.
+        test_scores = {best_name: model.predict_proba(X_test)[:, 1]}
+        for name, rel_path in meta.get("candidats", {}).items():
+            path = PROJECT_ROOT / rel_path
+            if name != best_name and path.exists():
+                test_scores[name] = load_model(path).predict_proba(X_test)[:, 1]
+
+        y_score = test_scores[best_name]
+        y_pred = (y_score >= threshold).astype(int)
+        results = {
+            "seuil_0.5": compute_metrics(y_test, (y_score >= 0.5).astype(int), y_score),
+            "seuil_optimal": compute_metrics(y_test, y_pred, y_score),
+        }
+        test_metrics = pd.DataFrame(results).T
+        test_metrics.to_csv(REPORTS_DIR / "test_metrics.csv")
+        tracker.artifact(REPORTS_DIR / "test_metrics.csv")
+        print(f"\nPerformances sur le jeu de test (seuil optimal = {threshold:.3f}) :")
+        print(test_metrics.round(4))
+
+        pd.DataFrame(
+            {n: compute_metrics(y_test, (s >= 0.5).astype(int), s) for n, s in test_scores.items()}
+        ).T.to_csv(REPORTS_DIR / "test_metrics_all_models.csv")
+
+        for col in SENSITIVE_FEATURES:
+            path = REPORTS_DIR / f"fairness_{col}.csv"
+            fairness_report(y_test, y_pred, X_test[col]).to_csv(path, index=False)
+            tracker.artifact(path)
+
+        importances = permutation_importance_df(model, X_test, y_test, n_repeats=n_repeats)
+        importances.to_csv(REPORTS_DIR / "permutation_importance.csv", index=False)
+
+        save_figure(lambda ax: plot_roc_curves(test_scores, y_test, ax=ax), "roc_curves.png", tracker)
+        save_figure(lambda ax: plot_pr_curves(test_scores, y_test, ax=ax), "pr_curves.png", tracker)
+        save_figure(
+            lambda ax: plot_confusion(y_test, y_pred, f"{best_name} (seuil {threshold:.2f})", ax=ax),
+            "confusion_matrix.png",
+            tracker,
+        )
+        save_figure(lambda ax: plot_importance(importances, ax=ax), "permutation_importance.png", tracker)
+
+        tracker.log(metrics={f"test_{m}": v for m, v in results["seuil_optimal"].items()})
+
+    summary = {
+        **{k: v for k, v in meta.items() if k != "candidats"},
+        "test": {k: {m: round(float(v), 4) for m, v in d.items()} for k, d in results.items()},
+    }
+    with open(REPORTS_DIR / "summary.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2, ensure_ascii=False, default=str)
+    print(f"\nRapports écrits dans {REPORTS_DIR}")
+    return summary
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--no-mlflow", action="store_true", help="désactive le suivi MLflow")
+    parser.add_argument("--data-dir", type=Path, default=DATA_PROCESSED)
+    parser.add_argument("--fast", action="store_true", help="importance par permutation plus rapide")
+    args = parser.parse_args()
+    main(use_mlflow=not args.no_mlflow, data_dir=args.data_dir, n_repeats=2 if args.fast else 5)
