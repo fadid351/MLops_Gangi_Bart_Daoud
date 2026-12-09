@@ -4,12 +4,13 @@ import pandas as pd
 from src.data.load_data import load_raw, split_X_y
 from src.data.eda import cramers_v, missing_report, target_rate_by
 from src.models.evaluate import best_threshold, compute_metrics, cross_validate_models, fairness_report
-from src.features.build_features import build_preprocessor
+from src.features.build_features import FeatureEngineer, build_preprocessor
 from src.models.models import get_pipelines, tune
 
 
 def test_preprocessor_output_has_no_nan(raw_dir):
     X, _ = split_X_y(load_raw("train", raw_dir))
+    X = FeatureEngineer().fit_transform(X)
     Xt = build_preprocessor().fit_transform(X)
     assert not np.isnan(Xt).any()
     assert Xt.shape[0] == len(X)
@@ -17,17 +18,19 @@ def test_preprocessor_output_has_no_nan(raw_dir):
 
 def test_preprocessor_drops_fnlwgt_and_education(raw_dir):
     X, _ = split_X_y(load_raw("train", raw_dir))
-    names = build_preprocessor().fit(X).get_feature_names_out()
+    names = build_preprocessor().fit(FeatureEngineer().fit_transform(X)).get_feature_names_out()
     assert "fnlwgt" not in names
     assert not any(n.startswith("education_") for n in names)
 
 
 def test_preprocessor_handles_unknown_category(raw_dir):
     X, _ = split_X_y(load_raw("train", raw_dir))
-    prep = build_preprocessor().fit(X)
+    fe = FeatureEngineer().fit(X)
+    prep = build_preprocessor().fit(fe.transform(X))
     X_new = X.head(3).copy()
     X_new["native-country"] = "Atlantis"
-    assert prep.transform(X_new).shape[0] == 3
+    X_new["occupation"] = "Astronaute"
+    assert prep.transform(fe.transform(X_new)).shape[0] == 3
 
 
 def test_all_pipelines_fit_and_predict(raw_dir):
