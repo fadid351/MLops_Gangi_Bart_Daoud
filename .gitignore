@@ -14,17 +14,20 @@ build/
 # Jupyter
 .ipynb_checkpoints/
 
-# Data (versionnée via DVC, pas Git)
-data/raw/*
+# Données : data/raw/ est versionné volontairement (fichiers UCI petits, site parfois indisponible).
+# data/interim/ et data/processed/ sont générés par les jobs (make pipeline).
 data/interim/*
 data/processed/*
-!data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
 
-# Modèles (versionnés via MLflow/DVC)
+# Modèles : générés par le job train (make pipeline), suivis dans MLflow
 models/*
 !models/.gitkeep
+
+# Sorties du mode --fast (vérification rapide, ne remplacent pas les résultats officiels)
+models/fast/
+reports/fast/
 
 # Environnement
 .env
@@ -34,10 +37,7 @@ models/*
 # MLflow
 mlruns/
 mlartifacts/
-
-# DVC
-.dvc/cache
-.dvc/tmp
+mlflow.db
 
 # IDE
 .vscode/settings.json
@@ -52,5 +52,3 @@ Thumbs.db
 .coverage
 htmlcov/
 .pytest_cache/
-
-mlflow.db

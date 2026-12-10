@@ -28,7 +28,7 @@ scores de test au seuil 0,5 (`reports/cv_tuned.csv`, `reports/test_metrics_all_m
 |---|---|---|---|---|---|
 | Baseline (classe majoritaire) | 0,500 | — | — | 0,000 | 0,759 (CV) |
 | KNN (défaut) | 0,897 | — | — | — | — |
-| Régression logistique | 0,914 | 0,911 | 0,781 | 0,672 | 0,858 |
+| Régression logistique | 0,914 | 0,911 | 0,781 | 0,673 | 0,859 |
 | Arbre de décision | 0,907 | 0,904 | 0,759 | 0,638 | 0,857 |
 | Random Forest | 0,920 | 0,918 | 0,809 | 0,684 | 0,867 |
 | **Gradient Boosting** | **0,929** | **0,927** | **0,825** | **0,709** | **0,873** |
@@ -38,22 +38,28 @@ décision de **0,37** optimisé pour le F1 : sur le test, **F1 = 0,72**, precisi
 recall = 0,77.
 
 **Feature engineering** ([`03_feature_engineering.ipynb`](notebooks/03_feature_engineering.ipynb)) :
-10 variables créées (tranches d'âge et d'heures, niveau d'études, regroupements du statut marital,
-du secteur, des métiers et des pays, indicateurs de capital). Elles font gagner à la régression
-logistique +1,6 pt de ROC-AUC et +5 pts de PR-AUC ; elles sont neutres pour le Gradient Boosting,
-qui trouve ces seuils seul.
+9 variables créées (tranches d'âge et d'heures, niveau d'études, regroupements du statut marital,
+du secteur et des pays, indicateurs de capital). Elles font gagner à la régression logistique
++1,6 pt de ROC-AUC et +5 pts de PR-AUC, le seul gain net ; pour l'arbre et le Gradient Boosting,
+l'écart (moins de 0,1 pt) est inférieur à l'écart-type entre plis : ils trouvent ces seuils seuls.
 
-Pourquoi : meilleur sur toutes les métriques, très stable entre les plis (écart-type 0,0015),
-même score en test qu'en validation croisée (pas de surapprentissage), entraînement en 2,5 s.
+Pourquoi : premier en ROC-AUC, PR-AUC, F1 et accuracy, stable entre les plis (écart-type 0,0019),
+score de test proche de la validation croisée (0,927 contre 0,929 : pas de surapprentissage),
+entraînement en 2,6 s par pli. Le tuning n'apporte presque rien : la ROC-AUC du Gradient Boosting
+passe de 0,928 (réglages par défaut) à 0,929, un gain inférieur à l'écart-type entre plis, donc
+négligeable.
 D'après SHAP, les variables les plus importantes sont le statut marital (25 %), l'âge (18 %),
 le capital net (16 %) et le niveau d'études (10 %). Justification complète dans
 [`02_modeling.ipynb`](notebooks/02_modeling.ipynb) (section 9) et
 [`04_interpretation.ipynb`](notebooks/04_interpretation.ipynb).
 
-**Équité** : le modèle détecte moins bien les femmes qui gagnent plus de 50K (recall 0,68 contre
-0,78 pour les hommes) ; il reproduit les inégalités présentes dans les données de 1994. Retirer
-`sex` et `race` réduit l'écart sans perte de performance, mais ne le supprime pas (`relationship`
-sert de variable proxy du sexe).
+**Équité** (`reports/fairness_*.csv`, notebook 04) : dans les données de test, 30,0 % des hommes et
+10,9 % des femmes gagnent >50K (19 points d'écart réel) ; le modèle en prédit 34,5 % et 10,6 %
+(24 points) : il reproduit l'écart existant et l'amplifie un peu. Ses erreurs sont inégales : il
+détecte moins bien les femmes qui gagnent >50K (recall 0,68 contre 0,78) et classe à tort >50K
+plus d'hommes (taux de faux positifs 0,158 contre 0,037). Retirer `sex` et `race` réduit l'écart de
+recall sans perte de performance, mais ne le supprime pas (`relationship` et `marital-status`
+servent de variables proxy du sexe).
 
 ## Installation
 
@@ -82,13 +88,26 @@ siens, et peut être relancée seule.
 | 5. Évaluation | `make evaluate` · `python -m src.models.evaluate` | `models/` + `data/processed/test.csv` → `reports/` |
 
 ```bash
-make pipeline      # les 5 jobs à la suite (~5 min)
+make pipeline      # les 5 jobs à la suite (~4 min, mesuré : 233 s)
 make pipeline-fast # version rapide, pour vérifier que tout tourne
 ```
 
-Le job d'entraînement ne lit jamais le jeu de test ; le job d'évaluation l'utilise une seule fois et
-ajoute ses métriques au run MLflow de l'entraînement. Options : `--fast`, `--no-mlflow`,
-`--feature-set base|engineered`, `--data-dir`.
+`data/interim/`, `data/processed/` et `models/` sont générés par les jobs et volontairement non
+versionnés ; lancer `make pipeline` pour les recréer. Seules les données brutes `data/raw/` sont
+dans Git (fichiers petits, site UCI parfois indisponible).
+
+Les jobs `train` et `evaluate` lisent `data/processed/`, où les variables créées par le job 3 sont
+déjà présentes : le modèle sauvegardé = preprocessing + modèle. Le job d'entraînement ne lit jamais
+le jeu de test ; le job d'évaluation l'utilise une seule fois et ajoute ses métriques au run MLflow
+de l'entraînement (ou à un nouveau run « evaluation » si ce run est introuvable).
+Options : `--fast`, `--no-mlflow`, `--feature-set base|engineered`, `--data-dir`.
+
+**Mode `--fast`** (`make pipeline-fast`, ou `train --fast` puis `evaluate --fast`) : moins de plis et
+d'itérations de tuning, pour vérifier en moins d'une minute que la chaîne tourne. Ses sorties vont
+dans `models/fast/` et `reports/fast/` (non versionnés) : il n'écrase jamais le modèle officiel ni
+les résultats de `reports/`.
+
+> Sans `make`, voir les commandes Python équivalentes dans « Autres commandes » ci-dessous.
 
 ### Autres commandes
 
@@ -98,6 +117,18 @@ make serve         # API : http://localhost:8000/docs
 make test          # tests + couverture
 make lint          # vérification du style (ruff)
 ```
+
+Sans `make` (par exemple sous Windows), les commandes Python équivalentes :
+
+| Cible `make` | Commande équivalente |
+|---|---|
+| `make install` | `pip install -r requirements.txt` |
+| `make pipeline` | les 5 commandes du tableau des jobs, dans l'ordre |
+| `make pipeline-fast` | jobs 1 à 3, puis `python -m src.models.train --fast` et `python -m src.models.evaluate --fast` |
+| `make mlflow-ui` | `mlflow ui --port 5000` |
+| `make serve` | `uvicorn src.api.main:app --reload --host 0.0.0.0 --port 8000` |
+| `make test` | `pytest tests/ -v --cov=src --cov-report=term-missing` |
+| `make lint` | `ruff check .` |
 
 Analyse détaillée et commentée dans les notebooks :
 - [`01_eda.ipynb`](notebooks/01_eda.ipynb) : statistiques descriptives et décisions de preprocessing ;
@@ -125,11 +156,11 @@ Routes : `GET /health`, `GET /model-info`, `POST /predict`, `POST /predict/batch
 MLops_Gangi_Bart_Daoud/
 ├── data/
 │   ├── raw/                  # adult.data, adult.test
-│   ├── interim/              # données nettoyées (job make_dataset)
-│   └── processed/            # données + variables créées (job build_features)
-├── models/                   # model.joblib, model_meta.json, candidates/ (job train)
+│   ├── interim/              # données nettoyées (job make_dataset, non versionné)
+│   └── processed/            # données + variables créées (job build_features, non versionné)
+├── models/                   # model.joblib, model_meta.json, candidates/ (job train, non versionné)
 ├── notebooks/                # 01_eda, 02_modeling, 03_feature_engineering, 04_interpretation
-├── reports/                  # résultats (CSV, summary.json) et figures
+├── reports/                  # résultats (CSV, summary.json) et figures ; reports/fast/ = mode --fast
 ├── scripts/download_data.py
 ├── src/
 │   ├── config.py             # chemins, colonnes, graine aléatoire
@@ -163,13 +194,14 @@ MLops_Gangi_Bart_Daoud/
 - `fnlwgt` (poids de sondage) et `education` (redondante avec `education-num`) supprimées ;
 - one-hot encoding avec regroupement des modalités rares ; standardisation.
 
-**Feature engineering** (`src/features/build_features.py`) : transformations déterministes
-(tranches, regroupements, indicateurs) qui n'apprennent rien des données ; elles sont écrites dans
-`data/processed/` et rejouées par un transformer `FeatureEngineer` en tête du pipeline.
+**Feature engineering** (`src/features/build_features.py`, fonction `add_features`) :
+transformations déterministes (tranches, regroupements, indicateurs) qui n'apprennent rien des
+données. Le job 3 les calcule une fois et les écrit dans `data/processed/`, que lisent les jobs
+`train` et `evaluate`. L'API, qui reçoit des données brutes, appelle la même fonction `add_features`
+avant le modèle.
 
-Pipeline du modèle : `FeatureEngineer → ColumnTransformer → modèle`. Les étapes qui apprennent
-(imputation, standardisation, one-hot) sont réapprises à chaque pli : **aucune fuite de données**,
-et l'API reçoit les données brutes.
+Pipeline du modèle : `ColumnTransformer (preprocessing) → modèle`. Les étapes qui apprennent
+(imputation, standardisation, one-hot) sont réapprises à chaque pli : **aucune fuite de données**.
 
 **Évaluation** :
 - découpage officiel train (32 561) / test (16 281) ; le test n'est utilisé qu'une fois ;
@@ -183,10 +215,15 @@ et l'API reçoit les données brutes.
 **Suivi MLflow** : un run d'entraînement avec un sous-run par modèle testé (paramètres, scores de CV),
 le modèle final, puis les métriques de test et les figures ajoutées par le job d'évaluation.
 
-**Limites** : données de 1994 ; le modèle reproduit des inégalités selon le sexe et l'origine
-(voir l'analyse d'équité) ; seuil à adapter à l'usage ; artefact du recensement : une plus-value
-entre 3 000 et 7 000 $ est associée à des revenus <=50K (35 % de >50K contre 99 % au-delà de 7 000 $),
-et le modèle l'a appris.
+**Limites** :
+- données de 1994, non transposables telles quelles à aujourd'hui ;
+- le modèle reproduit l'écart de revenus entre hommes et femmes présent dans les données et l'amplifie
+  un peu ; ses erreurs ne sont pas réparties de la même façon selon le sexe et l'origine (voir l'analyse d'équité) ;
+- seuil de décision à adapter à l'usage ;
+- artefact des données du recensement, appris par le modèle : le taux de >50K est de 0 % pour une
+  plus-value de 1 à 2 999 $, d'environ 35 % entre 3 000 et 7 000 $ et de 99 % au-delà. Pour le profil
+  d'exemple de l'API, la probabilité prédite passe de 0,81 sans plus-value à 0,16 avec 5 000 $.
+  Ce n'est pas une erreur du modèle, mais un comportement contre-intuitif (voir le notebook 04).
 
 ## Workflow Git
 
@@ -198,8 +235,10 @@ Détails : [`CONTRIBUTING.md`](CONTRIBUTING.md) et [`docs/organisation.md`](docs
 
 ## Membres
 
-| Membre | GitHub | Rôle principal |
-|--------|--------|----------------|
-| Daoud  | @fadid351 | Socle MLOps : structure du repo, CI, chargement des données |
-| Gangi  | @silviogng | Statistiques descriptives, tests, documentation, entraînement final |
-| Bart   | @frantrab08 | Preprocessing, modèles, suivi MLflow, API |
+| Membre | GitHub |
+|--------|--------|
+| Daoud  | @fadid351 |
+| Gangi  | @silviogangi |
+| Bart   | @frantrab08 |
+
+Détail : [`docs/organisation.md`](docs/organisation.md).

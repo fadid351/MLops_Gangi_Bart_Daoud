@@ -11,8 +11,8 @@
   "seuil": 0.36769161236484355,
   "cv_roc_auc": 0.9286339839986677,
   "oof_f1": 0.7309193538701735,
-  "mlflow_run_id": "f5faa196f6c1449da74ba54b211e5567",
-  "duree_entrainement_s": 245.5,
+  "mlflow_run_id": "91cd39668f6f4b01a897ba8ff7083741",
+  "duree_entrainement_s": 203.2,
   "test": {
     "seuil_0.5": {
       "accuracy": 0.8727,

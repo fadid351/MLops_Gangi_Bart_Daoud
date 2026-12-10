@@ -57,8 +57,9 @@ class Person(BaseModel):
                 "relationship": "Husband",
                 "race": "White",
                 "sex": "Male",
-                # Attention : dans Adult, une plus-value entre 3 000 et 7 000 $ est associée à des
-                # revenus <=50K (artefact du recensement appris par le modèle) ; l'exemple utilise 0.
+                # Attention : dans Adult, le taux de >50K est de 0 % pour une plus-value de 1 à 2 999 $,
+                # ~35 % entre 3 000 et 7 000 $ et ~99 % au-delà. Le modèle a appris cette irrégularité
+                # des données : pour cet exemple, 0 $ -> 0,81 mais 5 000 $ -> 0,16. L'exemple utilise 0.
                 "capital-gain": 0,
                 "capital-loss": 0,
                 "hours-per-week": 50,

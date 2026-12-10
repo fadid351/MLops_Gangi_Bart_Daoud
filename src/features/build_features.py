@@ -2,16 +2,17 @@
 
 Deux niveaux :
 
-1. **Création de variables** (`add_features`, `FeatureEngineer`) : transformations
-   *déterministes*, ligne par ligne (tranches, regroupements, indicateurs). Elles
-   n'apprennent rien des données, donc les appliquer avant la séparation train / test
-   ne crée aucune fuite. Le job écrit le résultat dans data/processed/ (données
-   inspectables, versionnables), et `FeatureEngineer` rejoue exactement le même
-   calcul dans le pipeline du modèle : l'API peut ainsi recevoir les variables brutes.
+1. **Création de variables** (`add_features`) : transformations *déterministes*,
+   ligne par ligne (tranches, regroupements, indicateurs). Elles n'apprennent rien
+   des données, donc les appliquer avant la séparation train / test ne crée aucune
+   fuite. Ce job les calcule une fois et écrit le résultat dans data/processed/ :
+   c'est ce fichier que lisent les jobs train et evaluate. L'API, qui reçoit des
+   données brutes, appelle la même fonction `add_features` avant le modèle.
 
 2. **Preprocessing** (`build_preprocessor`) : imputation, log, standardisation,
-   one-hot. Ces étapes *apprennent* (médianes, moyennes, modalités) : elles restent
-   dans le pipeline scikit-learn et sont réapprises dans chaque pli de validation croisée.
+   one-hot. Ces étapes *apprennent* (médianes, moyennes, modalités) : elles sont
+   dans le pipeline scikit-learn (preprocessing + modèle) et sont réapprises dans
+   chaque pli de validation croisée.
 
 Usage (depuis la racine du repo) :
     python -m src.features.build_features
@@ -25,7 +26,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
@@ -72,23 +72,6 @@ WORKCLASS_GROUPS = {
     "Self-emp-inc": "chef_entreprise",  # 56 % de >50K : à ne pas mélanger aux indépendants
     "Without-pay": "sans_emploi",
     "Never-worked": "sans_emploi",
-}
-
-OCCUPATION_GROUPS = {
-    "Prof-specialty": "cadre_intellectuel",
-    "Exec-managerial": "cadre_intellectuel",
-    "Tech-support": "cadre_intellectuel",
-    "Sales": "commercial_administratif",
-    "Adm-clerical": "commercial_administratif",
-    "Craft-repair": "ouvrier",
-    "Machine-op-inspct": "ouvrier",
-    "Transport-moving": "ouvrier",
-    "Handlers-cleaners": "ouvrier",
-    "Farming-fishing": "ouvrier",
-    "Other-service": "services",
-    "Priv-house-serv": "services",
-    "Protective-serv": "securite_defense",
-    "Armed-Forces": "securite_defense",
 }
 
 _LATIN_AMERICA = [
@@ -139,7 +122,6 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     out["niveau_etudes"] = pd.cut(out["education-num"], EDUCATION_BINS, labels=EDUCATION_LABELS).astype(str)
     out["statut_marital"] = _group(out["marital-status"], MARITAL_GROUPS)
     out["secteur"] = _group(out["workclass"], WORKCLASS_GROUPS)
-    out["famille_metier"] = _group(out["occupation"], OCCUPATION_GROUPS)
     out["region_origine"] = _group(out["native-country"], REGION_GROUPS)
 
     gain = out["capital-gain"].fillna(0)
@@ -150,23 +132,22 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-class FeatureEngineer(BaseEstimator, TransformerMixin):
-    """`add_features` sous forme de transformer scikit-learn (première étape du pipeline).
+def feature_columns(feature_set: str = DEFAULT_FEATURE_SET) -> list[str]:
+    """Colonnes lues par le preprocessing pour un jeu de variables ("base" ou "engineered")."""
+    if feature_set not in FEATURE_SETS:
+        raise ValueError(f"feature_set doit valoir {list(FEATURE_SETS)}, pas {feature_set!r}")
+    cols = FEATURE_SETS[feature_set]
+    return cols["numeric"] + cols["skewed"] + cols["categorical"]
 
-    Il n'apprend rien (`fit` ne fait que mémoriser les noms de colonnes) : le même
-    calcul s'applique à l'entraînement, à l'évaluation et dans l'API.
-    """
 
-    def fit(self, X: pd.DataFrame, y=None):
-        self.feature_names_in_ = np.asarray(X.columns, dtype=object)
-        self.feature_names_out_ = np.asarray(add_features(X.head(1)).columns, dtype=object)
-        return self
-
-    def transform(self, X: pd.DataFrame) -> pd.DataFrame:
-        return add_features(X)
-
-    def get_feature_names_out(self, input_features=None):
-        return self.feature_names_out_
+def check_columns(X: pd.DataFrame, feature_set: str = DEFAULT_FEATURE_SET) -> None:
+    """Vérifie que X contient les colonnes attendues (sinon : le job features n'a pas tourné)."""
+    missing = [c for c in feature_columns(feature_set) if c not in X.columns]
+    if missing:
+        raise ValueError(
+            f"Colonnes manquantes : {missing}. Les jobs train et evaluate lisent data/processed/ : "
+            "lancez d'abord `python -m src.features.build_features`."
+        )
 
 
 def build_preprocessor(
@@ -186,8 +167,8 @@ def build_preprocessor(
 
     Args:
         feature_set: "base" (variables d'origine) ou "engineered" (variables créées par
-            add_features). Les listes numeric / skewed / categorical, si fournies,
-            remplacent celles du jeu choisi.
+            add_features, donc données de data/processed/). Les listes numeric / skewed /
+            categorical, si fournies, remplacent celles du jeu choisi.
 
     Les colonnes non listées (fnlwgt, education...) sont ignorées.
     """

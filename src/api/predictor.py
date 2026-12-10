@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from src.config import COLUMNS, NEGATIVE_LABEL, POSITIVE_LABEL, TARGET
+from src.features.build_features import add_features
 
 
 class Predictor:
@@ -30,13 +31,15 @@ class Predictor:
 
     @staticmethod
     def to_frame(records: list[dict]) -> pd.DataFrame:
-        """Met les données au format attendu par le pipeline (mêmes colonnes qu'à l'entraînement).
+        """Met les données brutes au format attendu par le modèle.
 
-        Les colonnes non utilisées par le modèle (fnlwgt, education) sont remplies avec NaN.
+        1. mêmes colonnes que les fichiers d'origine (fnlwgt, education absentes -> NaN) ;
+        2. ajout des variables créées par `add_features`, exactement comme le job
+           features le fait pour data/processed/ (le modèle a été entraîné dessus).
         """
         cols = [c for c in COLUMNS if c != TARGET]
         df = pd.DataFrame(records).reindex(columns=cols)
-        return df.replace({None: np.nan})
+        return add_features(df.replace({None: np.nan}))
 
     def predict(self, records: list[dict]) -> list[dict]:
         """Renvoie, pour chaque personne, la probabilité de >50K et la classe prédite."""

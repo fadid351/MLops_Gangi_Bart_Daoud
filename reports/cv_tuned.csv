@@ -1,5 +1,5 @@
 modele,roc_auc_mean,roc_auc_std,fit_time_s,best_params
-Gradient Boosting,0.9286339839986677,0.0018585696654549796,5.545017576217651,"{""model__min_samples_leaf"": 50, ""model__max_leaf_nodes"": 15, ""model__max_iter"": 200, ""model__learning_rate"": 0.1, ""model__l2_regularization"": 0.1}"
-Random Forest,0.9201265104084649,0.0020646300062802363,19.244757461547852,"{""model__n_estimators"": 200, ""model__min_samples_leaf"": 2, ""model__max_features"": 0.3, ""model__max_depth"": 15}"
-Régression logistique,0.9144661907014997,0.001572905583123683,3.291393852233887,"{""model__class_weight"": null, ""model__C"": 10}"
-Arbre de décision,0.906651603880397,0.001795702724441086,1.1184595584869386,"{""model__min_samples_leaf"": 10, ""model__max_depth"": 8, ""model__criterion"": ""gini""}"
+Gradient Boosting,0.9286339839986677,0.0018585696654549796,2.592112922668457,"{""model__min_samples_leaf"": 50, ""model__max_leaf_nodes"": 15, ""model__max_iter"": 200, ""model__learning_rate"": 0.1, ""model__l2_regularization"": 0.1}"
+Random Forest,0.9201265104084649,0.0020646300062802363,6.208019971847534,"{""model__n_estimators"": 200, ""model__min_samples_leaf"": 2, ""model__max_features"": 0.3, ""model__max_depth"": 15}"
+Régression logistique,0.9144665518567783,0.0015734116023606614,1.5000914096832276,"{""model__class_weight"": null, ""model__C"": 10}"
+Arbre de décision,0.906651603880397,0.001795702724441086,0.5771433353424072,"{""model__min_samples_leaf"": 10, ""model__max_depth"": 8, ""model__criterion"": ""gini""}"

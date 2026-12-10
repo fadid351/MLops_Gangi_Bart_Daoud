@@ -9,7 +9,6 @@ import pandas as pd
 
 from src.config import (
     COLUMNS,
-    DATA_PROCESSED,
     DATA_RAW,
     NEGATIVE_LABEL,
     POSITIVE_LABEL,
@@ -98,14 +97,6 @@ def split_X_y(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     y = (df[TARGET] == POSITIVE_LABEL).astype(int).rename("target")
     X = df.drop(columns=[TARGET])
     return X, y
-
-
-def save_processed_data(df: pd.DataFrame, filename: str) -> Path:
-    """Sauvegarde des données prétraitées dans data/processed/ (au format CSV)."""
-    DATA_PROCESSED.mkdir(parents=True, exist_ok=True)
-    path = DATA_PROCESSED / filename
-    df.to_csv(path, index=False)
-    return path
 
 
 # --- Fichiers intermédiaires (interim / processed) ----------------------------

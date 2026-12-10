@@ -20,6 +20,9 @@ MODELS_DIR = PROJECT_ROOT / "models"
 MODEL_PATH = MODELS_DIR / "model.joblib"            # chargé par l'API
 MODEL_META_PATH = MODELS_DIR / "model_meta.json"    # nom, seuil, métriques du modèle
 CANDIDATES_DIR = MODELS_DIR / "candidates"          # modèles optimisés non retenus (comparaison)
+# Mode --fast (vérification rapide) : sorties isolées pour ne pas écraser les résultats officiels.
+REPORTS_FAST_DIR = REPORTS_DIR / "fast"
+MODELS_FAST_DIR = MODELS_DIR / "fast"
 SPLIT_FILES = {"train": "train.csv", "test": "test.csv"}  # noms des fichiers interim / processed
 MLFLOW_EXPERIMENT = "adult-income"
 
@@ -78,7 +81,6 @@ ENGINEERED_FEATURES = [
     "niveau_etudes",     # education-num regroupé en 6 niveaux de diplôme
     "statut_marital",    # marié / célibataire / anciennement marié
     "secteur",           # workclass regroupé : privé / public / indépendant / chef d'entreprise
-    "famille_metier",    # occupation regroupée en 5 familles
     "region_origine",    # 41 pays -> 5 régions
     "a_plus_value",      # 1 si capital-gain > 0
     "a_moins_value",     # 1 si capital-loss > 0

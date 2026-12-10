@@ -1,6 +1,6 @@
 """Suivi des expériences MLflow, partagé par les jobs train et evaluate.
 
-MLflow est optionnel : si la librairie est absente ou désactivée (--no-mlflow),
+MLflow est optionnel : si la bibliothèque est absente ou désactivée (--no-mlflow),
 toutes les méthodes ne font rien et les jobs tournent quand même.
 """
 
@@ -34,11 +34,19 @@ class Tracker:
             mlflow.set_experiment(MLFLOW_EXPERIMENT)
 
     def run(self, name: str | None = None, nested: bool = False, run_id: str | None = None):
-        """Ouvre un run (nouveau, imbriqué, ou existant si run_id est donné)."""
+        """Ouvre un run (nouveau, imbriqué, ou existant si run_id est donné).
+
+        Si le run demandé n'existe plus (base MLflow supprimée ou autre machine),
+        on affiche un avertissement et on ouvre un nouveau run nommé `name`.
+        """
         if not self.enabled:
             return nullcontext()
         if run_id:
-            return mlflow.start_run(run_id=run_id)
+            try:
+                mlflow.get_run(run_id)
+                return mlflow.start_run(run_id=run_id)
+            except mlflow.exceptions.MlflowException:
+                print(f"Avertissement : run MLflow {run_id} introuvable, nouveau run {name!r}.")
         return mlflow.start_run(run_name=name, nested=nested)
 
     @property
@@ -72,13 +80,16 @@ class Tracker:
             mlflow.log_artifact(str(fallback_path))
 
 
-def save_figure(draw, filename: str, tracker: Tracker, figsize=(9, 6)) -> Path:
-    """Dessine avec `draw(ax)`, enregistre dans reports/figures/ et envoie à MLflow."""
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+def save_figure(
+    draw, filename: str, tracker: Tracker, figures_dir: Path | str = FIGURES_DIR, figsize=(9, 6)
+) -> Path:
+    """Dessine avec `draw(ax)`, enregistre dans `figures_dir` (reports/figures/) et envoie à MLflow."""
+    figures_dir = Path(figures_dir)
+    figures_dir.mkdir(parents=True, exist_ok=True)
     fig, ax = plt.subplots(figsize=figsize)
     draw(ax)
     fig.tight_layout()
-    path = FIGURES_DIR / filename
+    path = figures_dir / filename
     fig.savefig(path, dpi=120)
     plt.close(fig)
     tracker.artifact(path)
