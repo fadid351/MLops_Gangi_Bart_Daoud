@@ -1,6 +1,6 @@
 # MLops_Gangi_Bart_Daoud
 
-Projet MLOps — Master 2 Data Science
+Projet MLOps — Master 2 SIAD
 Équipe : Gangi · Bart · Daoud
 
 ---
