@@ -32,6 +32,8 @@
 - Le code réutilisable va dans `src/` ; les notebooks l'importent et racontent l'analyse.
 - Chaque fonction a une docstring.
 - Aucune valeur en dur : chemins, colonnes et graine aléatoire sont dans `src/config.py`.
-- Pas de données ni de modèles entraînés dans Git (voir `.gitignore`).
+- Seules les données brutes `data/raw/` sont dans Git (fichiers UCI petits, site parfois indisponible).
+  Les fichiers générés (`data/interim/`, `data/processed/`, `models/`, `mlruns/`, `mlflow.db`,
+  `reports/fast/`) ne sont pas versionnés (voir `.gitignore`).
 - Avant de pousser : `make lint` et `make test`.
 - Un notebook modifié est réexécuté entièrement (*Restart & Run All*) avant le commit.
