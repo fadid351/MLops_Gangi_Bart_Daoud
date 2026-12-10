@@ -15,7 +15,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.tree import DecisionTreeClassifier
 
 from src.config import DEFAULT_FEATURE_SET, RANDOM_STATE
-from src.features.build_features import FeatureEngineer, build_preprocessor
+from src.features.build_features import build_preprocessor
 
 
 def get_models(random_state: int = RANDOM_STATE) -> dict[str, BaseEstimator]:
@@ -68,18 +68,13 @@ PARAM_DISTRIBUTIONS: dict[str, dict[str, list]] = {
 
 
 def make_pipeline(model: BaseEstimator, feature_set: str = DEFAULT_FEATURE_SET) -> Pipeline:
-    """Enchaîne création de variables, preprocessing et modèle dans un seul objet scikit-learn.
+    """Enchaîne preprocessing et modèle dans un seul objet scikit-learn.
 
-    Le pipeline prend en entrée les colonnes brutes : c'est ce qui permet à l'API
-    d'envoyer directement les caractéristiques d'une personne.
+    Avec le jeu "engineered", le pipeline attend des données déjà enrichies par
+    `add_features` (fichiers de data/processed/, écrits par le job features).
+    L'API appelle elle-même `add_features` avant le modèle.
     """
-    return Pipeline(
-        [
-            ("features", FeatureEngineer()),
-            ("prep", build_preprocessor(feature_set=feature_set)),
-            ("model", model),
-        ]
-    )
+    return Pipeline([("prep", build_preprocessor(feature_set=feature_set)), ("model", model)])
 
 
 def get_pipelines(

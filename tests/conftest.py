@@ -7,6 +7,7 @@ import pytest
 from src.api.predictor import Predictor
 from src.config import COLUMNS
 from src.data.load_data import load_raw, split_X_y
+from src.features.build_features import add_features
 from src.models.models import get_pipelines
 
 
@@ -78,7 +79,7 @@ PERSON = {
     "relationship": "Husband",
     "race": "White",
     "sex": "Male",
-    "capital-gain": 5000,
+    "capital-gain": 0,
     "capital-loss": 0,
     "hours-per-week": 50,
     "native-country": "United-States",
@@ -87,7 +88,7 @@ PERSON = {
 
 @pytest.fixture
 def predictor(raw_dir):
-    """Modèle rapide entraîné sur les données synthétiques."""
-    X, y = split_X_y(load_raw("train", raw_dir))
+    """Modèle rapide entraîné sur les données synthétiques (enrichies comme data/processed/)."""
+    X, y = split_X_y(add_features(load_raw("train", raw_dir)))
     model = get_pipelines()["Régression logistique"].fit(X, y)
     return Predictor(model, {"modele": "test", "seuil": 0.4})

@@ -7,10 +7,12 @@ Le job charge le modèle final et son seuil (models/model_meta.json), les évalu
 **une seule fois** sur le jeu de test, puis écrit dans reports/ :
     test_metrics.csv, test_metrics_all_models.csv, fairness_<variable>.csv,
     permutation_importance.csv, summary.json et les figures (ROC, PR, confusion...).
-Si MLflow est actif, les résultats sont ajoutés au run de l'entraînement.
+Si MLflow est actif, les résultats sont ajoutés au run de l'entraînement (ou à un
+nouveau run « evaluation » si celui-ci est introuvable).
 
 Usage (depuis la racine du repo, après `python -m src.models.train`) :
     python -m src.models.evaluate
+    python -m src.models.evaluate --fast        # après train --fast : models/fast/ -> reports/fast/
     python -m src.models.evaluate --no-mlflow
 """
 
@@ -40,11 +42,12 @@ from sklearn.model_selection import StratifiedKFold, cross_validate
 
 from src.config import (
     DATA_PROCESSED,
-    MODEL_META_PATH,
-    MODEL_PATH,
-    PROJECT_ROOT,
+    DEFAULT_FEATURE_SET,
+    MODELS_DIR,
+    MODELS_FAST_DIR,
     RANDOM_STATE,
     REPORTS_DIR,
+    REPORTS_FAST_DIR,
     SENSITIVE_FEATURES,
 )
 
@@ -235,28 +238,41 @@ def plot_importance(importances: pd.DataFrame, top: int = 15, ax=None):
 def main(
     use_mlflow: bool = True,
     data_dir: Path | str = DATA_PROCESSED,
-    model_path: Path | str = MODEL_PATH,
-    meta_path: Path | str = MODEL_META_PATH,
-    n_repeats: int = 5,
+    fast: bool = False,
+    models_dir: Path | str | None = None,
+    reports_dir: Path | str | None = None,
+    n_repeats: int | None = None,
 ) -> dict:
-    """Évalue le modèle final (et les candidats) sur le jeu de test."""
+    """Évalue le modèle final (et les candidats) sur le jeu de test.
+
+    Par défaut lit models/ et écrit dans reports/ ; avec fast, lit models/fast/ et
+    écrit dans reports/fast/ (les résultats officiels ne sont pas écrasés).
+    """
     # Imports locaux : tracking force le backend matplotlib "Agg", ce qu'on ne veut
     # pas quand les notebooks importent les fonctions de ce module.
     from src.data.load_data import load_split, split_X_y
+    from src.features.build_features import check_columns, feature_columns
     from src.models.models import load_model
     from src.models.tracking import Tracker, save_figure
 
-    model_path, meta_path = Path(model_path), Path(meta_path)
+    models_dir = Path(models_dir or (MODELS_FAST_DIR if fast else MODELS_DIR))
+    reports_dir = Path(reports_dir or (REPORTS_FAST_DIR if fast else REPORTS_DIR))
+    figures_dir = reports_dir / "figures"
+    n_repeats = n_repeats or (2 if fast else 5)
+    model_path, meta_path = models_dir / "model.joblib", models_dir / "model_meta.json"
     if not model_path.exists():
-        raise FileNotFoundError(f"{model_path} introuvable. Lancez d'abord `python -m src.models.train`.")
+        cmd = "python -m src.models.train" + (" --fast" if fast else "")
+        raise FileNotFoundError(f"{model_path} introuvable. Lancez d'abord `{cmd}`.")
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     model = load_model(model_path)
     threshold = float(meta.get("seuil", 0.5))
     best_name = meta.get("modele", "modèle final")
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    feature_set = meta.get("feature_set", DEFAULT_FEATURE_SET)
+    reports_dir.mkdir(parents=True, exist_ok=True)
 
     test = load_split("test", data_dir, job_hint="python -m src.features.build_features")
     X_test, y_test = split_X_y(test)
+    check_columns(X_test, feature_set)
     print(f"Test : {X_test.shape}, taux >50K : {y_test.mean():.1%}, modèle : {best_name}")
 
     tracker = Tracker(use_mlflow)
@@ -265,7 +281,7 @@ def main(
         # Scores du modèle final et des autres candidats optimisés.
         test_scores = {best_name: model.predict_proba(X_test)[:, 1]}
         for name, rel_path in meta.get("candidats", {}).items():
-            path = PROJECT_ROOT / rel_path
+            path = models_dir / rel_path
             if name != best_name and path.exists():
                 test_scores[name] = load_model(path).predict_proba(X_test)[:, 1]
 
@@ -276,31 +292,35 @@ def main(
             "seuil_optimal": compute_metrics(y_test, y_pred, y_score),
         }
         test_metrics = pd.DataFrame(results).T
-        test_metrics.to_csv(REPORTS_DIR / "test_metrics.csv")
-        tracker.artifact(REPORTS_DIR / "test_metrics.csv")
+        test_metrics.to_csv(reports_dir / "test_metrics.csv")
+        tracker.artifact(reports_dir / "test_metrics.csv")
         print(f"\nPerformances sur le jeu de test (seuil optimal = {threshold:.3f}) :")
         print(test_metrics.round(4))
 
         pd.DataFrame(
             {n: compute_metrics(y_test, (s >= 0.5).astype(int), s) for n, s in test_scores.items()}
-        ).T.to_csv(REPORTS_DIR / "test_metrics_all_models.csv")
+        ).T.to_csv(reports_dir / "test_metrics_all_models.csv")
 
         for col in SENSITIVE_FEATURES:
-            path = REPORTS_DIR / f"fairness_{col}.csv"
+            path = reports_dir / f"fairness_{col}.csv"
             fairness_report(y_test, y_pred, X_test[col]).to_csv(path, index=False)
             tracker.artifact(path)
 
-        importances = permutation_importance_df(model, X_test, y_test, n_repeats=n_repeats)
-        importances.to_csv(REPORTS_DIR / "permutation_importance.csv", index=False)
+        # Importance mesurée sur les seules colonnes lues par le modèle (les autres valent 0).
+        X_used = X_test[feature_columns(feature_set)]
+        importances = permutation_importance_df(model, X_used, y_test, n_repeats=n_repeats)
+        importances.to_csv(reports_dir / "permutation_importance.csv", index=False)
 
-        save_figure(lambda ax: plot_roc_curves(test_scores, y_test, ax=ax), "roc_curves.png", tracker)
-        save_figure(lambda ax: plot_pr_curves(test_scores, y_test, ax=ax), "pr_curves.png", tracker)
-        save_figure(
+        def figure(draw, filename):
+            save_figure(draw, filename, tracker, figures_dir)
+
+        figure(lambda ax: plot_roc_curves(test_scores, y_test, ax=ax), "roc_curves.png")
+        figure(lambda ax: plot_pr_curves(test_scores, y_test, ax=ax), "pr_curves.png")
+        figure(
             lambda ax: plot_confusion(y_test, y_pred, f"{best_name} (seuil {threshold:.2f})", ax=ax),
             "confusion_matrix.png",
-            tracker,
         )
-        save_figure(lambda ax: plot_importance(importances, ax=ax), "permutation_importance.png", tracker)
+        figure(lambda ax: plot_importance(importances, ax=ax), "permutation_importance.png")
 
         tracker.log(metrics={f"test_{m}": v for m, v in results["seuil_optimal"].items()})
 
@@ -308,9 +328,9 @@ def main(
         **{k: v for k, v in meta.items() if k != "candidats"},
         "test": {k: {m: round(float(v), 4) for m, v in d.items()} for k, d in results.items()},
     }
-    with open(REPORTS_DIR / "summary.json", "w", encoding="utf-8") as f:
+    with open(reports_dir / "summary.json", "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2, ensure_ascii=False, default=str)
-    print(f"\nRapports écrits dans {REPORTS_DIR}")
+    print(f"\nRapports écrits dans {reports_dir}")
     return summary
 
 
@@ -320,6 +340,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--no-mlflow", action="store_true", help="désactive le suivi MLflow")
     parser.add_argument("--data-dir", type=Path, default=DATA_PROCESSED)
-    parser.add_argument("--fast", action="store_true", help="importance par permutation plus rapide")
+    parser.add_argument(
+        "--fast", action="store_true", help="après train --fast : lit models/fast/, écrit dans reports/fast/"
+    )
     args = parser.parse_args()
-    main(use_mlflow=not args.no_mlflow, data_dir=args.data_dir, n_repeats=2 if args.fast else 5)
+    main(use_mlflow=not args.no_mlflow, data_dir=args.data_dir, fast=args.fast)

@@ -26,6 +26,10 @@ data/processed/*
 models/*
 !models/.gitkeep
 
+# Sorties du mode --fast (vérification rapide, ne remplacent pas les résultats officiels)
+models/fast/
+reports/fast/
+
 # Environnement
 .env
 *.env
